@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -9,6 +9,8 @@ from typing import Literal
 class SegmentationConfig:
     input_ply: Path
     output_dir: Path
+    input_date: str = ""
+    input_time: str = ""
     colmap_sparse: Path | None = None
     sags_root: Path | None = None
     device: str = "cuda"

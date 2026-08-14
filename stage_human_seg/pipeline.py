@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 import time
 from pathlib import Path
 
@@ -32,6 +33,27 @@ def _default_project_paths() -> dict[str, Path]:
     }
 
 
+# Real PLY names always follow {MMDD}-{HHMMSS}, e.g. 0805-140403.ply.
+_PLY_NAME_RE = re.compile(r"^(\d{4})-(\d{6})$")
+
+
+def parse_input_ply_meta(input_ply: Path) -> tuple[str, str, str]:
+    """Return (date, time, stem) parsed from a {MMDD}-{HHMMSS} PLY name.
+    Falls back to ("", "", stem) when the name does not match the convention."""
+    stem = input_ply.stem
+    match = _PLY_NAME_RE.match(stem)
+    if match:
+        return match.group(1), match.group(2), stem
+    return "", "", stem
+
+
+def derive_output_dir(input_ply: Path, root: Path) -> Path:
+    """Default output directory: <repo>/result/<date> for {MMDD}-{HHMMSS} names,
+    otherwise <repo>/result/<stem>."""
+    date, _, stem = parse_input_ply_meta(input_ply)
+    return root / "result" / (date or stem)
+
+
 def build_parser() -> argparse.ArgumentParser:
     defaults = _default_project_paths()
     parser = argparse.ArgumentParser(
@@ -39,7 +61,7 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     parser.add_argument("input_ply", type=Path, help="Input 3DGS PLY.")
-    parser.add_argument("--output-dir", type=Path, default=Path("outputs/human_seg"), help="Directory for result PLYs and diagnostic files.")
+    parser.add_argument("--output-dir", type=Path, default=None, help="Output directory. Default: <repo>/result/<MMDD> derived from the input PLY name.")
     parser.add_argument("--view-count", type=int, default=12, help="Uniformly sampled real COLMAP views. Use 12 as the default (fast) or 24 for final quality.")
     parser.add_argument("--max-actors", type=int, default=2, help="Maximum number of central performers to preserve.")
     parser.add_argument("--actor-reference-view", default="colmap_000001", help="Reference COLMAP view used to anchor actors; use auto only if this view is unsuitable.")
@@ -92,9 +114,12 @@ def config_from_args(args: argparse.Namespace) -> SegmentationConfig:
         "radius": 0.04 + 0.12 * limb_value,
         "iterations": int(round(3.0 * limb_value)),
     }
+    input_date, input_time, _ = parse_input_ply_meta(args.input_ply)
     return SegmentationConfig(
         input_ply=args.input_ply,
         output_dir=args.output_dir,
+        input_date=input_date,
+        input_time=input_time,
         colmap_sparse=args.colmap_sparse,
         sags_root=args.sags_root if hasattr(args, "sags_root") else _default_project_paths()["sags_root"],
         device=getattr(args, "device", "cuda"),
@@ -335,7 +360,9 @@ def run(config: SegmentationConfig, sags_root: Path | None = None) -> RunReport:
     clean_retained = actor_seed_envelope_mask(ply.xyz, adaptive_retained, actor_seed_indices, config.final_actor_core_envelope_margin)
     retained = clean_retained if config.final_retention_mode == "adaptive_actor" else fixed_retained
     ply.write_confidence_visualization(config.output_dir / "human_confidence.ply", confidence)
-    ply.write_subset(config.output_dir / "human_only.ply", retained)
+    final_ply_path = config.output_dir / f"{config.input_ply.stem}-sags.ply"
+    ply.write_subset(final_ply_path, retained)
+    ply.write_subset(config.output_dir / "human_only.ply", retained)  # legacy alias, same content
     ply.write_subset(config.output_dir / "human_only_clean.ply", clean_retained)
     ply.write_subset(config.output_dir / "human_only_adaptive.ply", adaptive_retained)
     ply.write_subset(config.output_dir / "human_only_fixed.ply", fixed_retained)
@@ -360,6 +387,8 @@ def main() -> None:
             if action.help == argparse.SUPPRESS:
                 action.help = "Advanced override."
     args = parser.parse_args()
+    if args.output_dir is None:
+        args.output_dir = derive_output_dir(args.input_ply, Path(__file__).resolve().parents[1])
     config = config_from_args(args)
     report = run(config)
     print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))

@@ -90,8 +90,10 @@ $env:HF_ENDPOINT = "https://hf-mirror.com"
 # 2. 单元测试
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 
-# 3. 正式运行（最小参数：sags-root/checkpoints/view-count/分辨率 均有仓库相对默认值）
-.venv\Scripts\python.exe scripts\segment_humans_sags.py 0805-140403.ply --output-dir outputs\final_humans --colmap-sparse sparse
+# 3. 正式运行（最小参数：sags-root/checkpoints/view-count/分辨率/output-dir 均有默认值）
+.venv\Scripts\python.exe scripts\segment_humans_sags.py 0805-140403.ply
+#   → 输出到 result/0805/0805-140403-sags.ply（output-dir 由 PLY 名推导）
+#   真实数据：额外传 --colmap-sparse {frame}\sparse\0
 
 # 默认值（仓库相对，任何机器部署路径下均可用）：
 #   --sags-root            SAGS-main/SAGS-main/gaussiansplatting
@@ -121,7 +123,8 @@ $env:HF_ENDPOINT = "https://hf-mirror.com"
 
 | 文件 | 说明 |
 |---|---|
-| `human_only.ply` | **最终推荐**：演员高斯（已做背景清理） |
+| `{原名称}-sags.ply`（如 `0805-140403-sags.ply`） | **最终推荐**：演员高斯（已做背景清理）。默认输出目录 `result/<MMDD>/` 由输入 PLY 名推导（`{MMDD}-{HHMMSS}` 命名约定），`run_config.json` 记录 `input_date/input_time` |
+| `human_only.ply` | 与 `-sags.ply` 同内容（旧名称别名） |
 | `human_only_clean.ply` / `_adaptive.ply` / `_fixed.ply` | 不同保留策略的对照版本 |
 | `actor_XX_confidence.ply` | 每位演员的独立置信度热力图 |
 | `human_confidence.ply` / `actor_ambiguity_confidence.ply` | 联合/模糊区域可视化 |
