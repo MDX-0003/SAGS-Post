@@ -130,7 +130,9 @@ $env:HF_ENDPOINT = "https://hf-mirror.com"
 | `human_confidence.ply` / `actor_ambiguity_confidence.ply` | 联合/模糊区域可视化 |
 | `gaussian_votes.csv` | 逐高斯投票与保留标记 |
 | `views/*_overlay.png` / `*_prompt_overlay.png` | **验收首看**：DINO 框 / SAM mask / actor prompt 叠加图 |
-| `report.json` / `runtime.json` / `run_config.json` | 状态、耗时、配置 |
+| `report.json` / `run_config.json` | 状态、配置 |
+| `runtime.json` | 最新一次运行的计时（LiteGS 风格字段） |
+| `<HHMMSS>_timing.json` | **每次运行新建**的计时记录（run_id 取自运行起始时间，历史不覆盖，可对比调参前后耗时） |
 
 ## 与现有流程的集成约定（LiteGSWin + supersplat tills）
 

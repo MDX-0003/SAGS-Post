@@ -5,6 +5,7 @@ import csv
 import json
 import re
 import time
+from datetime import datetime
 from pathlib import Path
 
 import cv2
@@ -160,11 +161,30 @@ def save_votes_csv(path: Path, votes: VoteAccumulator, confidence: np.ndarray, r
 
 
 
-def _write_runtime(path: Path, report: RunReport) -> None:
-    write_json(path, {"elapsed_seconds": report.elapsed_seconds, "stage_seconds": report.stage_seconds, "status": report.status})
+def _write_timing_files(config: SegmentationConfig, report: RunReport, started_wall: datetime) -> None:
+    """Mirror LiteGS timing.json convention: write runtime.json (latest) and a
+    per-run <HHMMSS>_timing.json so every run leaves a timing record."""
+    run_id = started_wall.strftime("%H%M%S")
+    payload = {
+        "run_id": run_id,
+        "input_ply": Path(report.input_ply).name,
+        "input_date": config.input_date,
+        "input_time": config.input_time,
+        "status": report.status,
+        "source_gaussians": report.source_gaussians,
+        "retained_gaussians": report.retained_gaussians,
+        "retained_ratio": report.retained_ratio,
+        "stage_seconds": report.stage_seconds,
+        "total_seconds": round(report.elapsed_seconds, 3),
+        "started_at": started_wall.isoformat(timespec="seconds"),
+        "completed_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+    }
+    write_json(config.output_dir / "runtime.json", payload)
+    write_json(config.output_dir / f"{run_id}_timing.json", payload)
 
 def run(config: SegmentationConfig, sags_root: Path | None = None) -> RunReport:
     started_at = time.perf_counter()
+    started_wall = datetime.now().astimezone()
     stage_seconds: dict[str, float] = {}
     sags_root = sags_root or config.sags_root
     config.output_dir.mkdir(parents=True, exist_ok=True)
@@ -197,7 +217,7 @@ def run(config: SegmentationConfig, sags_root: Path | None = None) -> RunReport:
         report.notes.append("Dry-run completed without rendering or semantic inference.")
         report.elapsed_seconds = time.perf_counter() - started_at
         report.stage_seconds = stage_seconds
-        _write_runtime(config.output_dir / "runtime.json", report)
+        _write_timing_files(config, report, started_wall)
         write_json(config.output_dir / "report.json", report.to_dict())
         return report
     if missing:
@@ -205,7 +225,7 @@ def run(config: SegmentationConfig, sags_root: Path | None = None) -> RunReport:
         report.notes.append("No rendering or semantic inference ran. Install all requirements in report.json.")
         report.elapsed_seconds = time.perf_counter() - started_at
         report.stage_seconds = stage_seconds
-        _write_runtime(config.output_dir / "runtime.json", report)
+        _write_timing_files(config, report, started_wall)
         write_json(config.output_dir / "report.json", report.to_dict())
         return report
 
@@ -258,7 +278,7 @@ def run(config: SegmentationConfig, sags_root: Path | None = None) -> RunReport:
         report.notes.append("No valid DINO+SAM person instance was available to anchor an actor.")
         report.elapsed_seconds = time.perf_counter() - started_at
         report.stage_seconds = stage_seconds
-        _write_runtime(config.output_dir / "runtime.json", report)
+        _write_timing_files(config, report, started_wall)
         write_json(config.output_dir / "report.json", report.to_dict())
         return report
     actor_seeds: list[ActorSeedSet] = []
@@ -272,7 +292,7 @@ def run(config: SegmentationConfig, sags_root: Path | None = None) -> RunReport:
         report.notes.append("Reference person masks did not map to enough stable 3D Gaussian seeds.")
         report.elapsed_seconds = time.perf_counter() - started_at
         report.stage_seconds = stage_seconds
-        _write_runtime(config.output_dir / "runtime.json", report)
+        _write_timing_files(config, report, started_wall)
         write_json(config.output_dir / "report.json", report.to_dict())
         return report
     write_json(config.output_dir / "actor_seeds.json", {"mode": config.actor_prompt_mode, "actors": [seed.to_dict(ply.xyz) for seed in actor_seeds]})
@@ -372,11 +392,11 @@ def run(config: SegmentationConfig, sags_root: Path | None = None) -> RunReport:
     stage_seconds["postprocess_and_write"] = time.perf_counter() - phase_started
     report.elapsed_seconds = time.perf_counter() - started_at
     report.stage_seconds = stage_seconds
-    _write_runtime(config.output_dir / "runtime.json", report)
     report.retained_gaussians = int(retained.sum())
     report.retained_ratio = float(retained.mean())
     report.status = "ok" if report.retained_gaussians else "no_people_detected"
     report.notes.append(f"Seed-transfer actor prompting used {len(actor_seeds)} anchored actors and {sum(len(actor.gaussian_indices) for actor in actor_seeds)} 3D seed Gaussians.")
+    _write_timing_files(config, report, started_wall)
     write_json(config.output_dir / "report.json", report.to_dict())
     return report
 
