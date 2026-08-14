@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import argparse
 import csv
@@ -28,7 +28,7 @@ def _default_project_paths() -> dict[str, Path]:
         "colmap_sparse": root / "sparse",
         "sam_checkpoint": dependencies / "checkpoints" / "sam_vit_h_4b8939.pth",
         "groundingdino_checkpoint": dependencies / "checkpoints" / "groundingdino_swint_ogc.pth",
-        "groundingdino_config": Path("F:/GroundingDINO/groundingdino/config/GroundingDINO_SwinT_OGC.py"),
+        "groundingdino_config": dependencies / "GroundingDINO" / "groundingdino" / "config" / "GroundingDINO_SwinT_OGC.py",
     }
 
 
@@ -40,7 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("input_ply", type=Path, help="Input 3DGS PLY.")
     parser.add_argument("--output-dir", type=Path, default=Path("outputs/human_seg"), help="Directory for result PLYs and diagnostic files.")
-    parser.add_argument("--view-count", type=int, default=24, help="Uniformly sampled real COLMAP views. Use 24 for final quality or 12 for a faster preview.")
+    parser.add_argument("--view-count", type=int, default=12, help="Uniformly sampled real COLMAP views. Use 12 as the default (fast) or 24 for final quality.")
     parser.add_argument("--max-actors", type=int, default=2, help="Maximum number of central performers to preserve.")
     parser.add_argument("--actor-reference-view", default="colmap_000001", help="Reference COLMAP view used to anchor actors; use auto only if this view is unsuitable.")
     parser.add_argument("--speed", choices=("quality", "balanced", "fast"), default="balanced", help="balanced keeps current quality; fast renders fewer/smaller views; quality uses full resolution.")

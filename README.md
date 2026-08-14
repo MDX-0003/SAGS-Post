@@ -90,8 +90,16 @@ $env:HF_ENDPOINT = "https://hf-mirror.com"
 # 2. 单元测试
 .venv\Scripts\python.exe -m unittest discover -s tests -v
 
-# 3. 正式运行（真实 COLMAP 相机）
-.venv\Scripts\python.exe scripts\segment_humans_sags.py 0805-140403.ply --output-dir outputs\final_humans --sags-root SAGS-main\SAGS-main\gaussiansplatting --colmap-sparse sparse --sam-checkpoint SAGS-main\SAGS-main\gaussiansplatting\dependencies\checkpoints\sam_vit_h_4b8939.pth --groundingdino-config SAGS-main\SAGS-main\gaussiansplatting\dependencies\GroundingDINO\groundingdino\config\GroundingDINO_SwinT_OGC.py --groundingdino-checkpoint SAGS-main\SAGS-main\gaussiansplatting\dependencies\checkpoints\groundingdino_swint_ogc.pth --view-count 12 --image-width 960 --image-height 540
+# 3. 正式运行（最小参数：sags-root/checkpoints/view-count/分辨率 均有仓库相对默认值）
+.venv\Scripts\python.exe scripts\segment_humans_sags.py 0805-140403.ply --output-dir outputs\final_humans --colmap-sparse sparse
+
+# 默认值（仓库相对，任何机器部署路径下均可用）：
+#   --sags-root            SAGS-main/SAGS-main/gaussiansplatting
+#   --sam-checkpoint       .../checkpoints/sam_vit_h_4b8939.pth
+#   --groundingdino-config .../GroundingDINO/groundingdino/config/GroundingDINO_SwinT_OGC.py
+#   --groundingdino-checkpoint .../checkpoints/groundingdino_swint_ogc.pth
+#   --view-count 12   --image-width 960   --image-height 540
+# 只需按需覆盖：--view-count 24（最终质量）、--completeness/--background-cleanup/--limb-expansion 等
 ```
 
 ### 常用参数
