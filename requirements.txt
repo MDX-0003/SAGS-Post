@@ -1,0 +1,4 @@
+﻿# Python dependencies for the offline stage-performer PLY extractor
+numpy
+scipy
+plyfile

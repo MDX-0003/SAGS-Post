@@ -1,0 +1,39 @@
+# ===== Python / venv ===== 
+.venv/
+__pycache__/
+*.pyc
+
+# ===== Build artifacts (CUDA extension 编译产物，随环境重建) =====
+build/
+*.egg-info/
+dist/
+*.pyd
+*.obj
+*.o
+
+# ===== Editor ===== 
+.vscode/
+.idea/
+
+# ===== Logs ===== 
+*.log
+
+# ===== Data / weights / large binaries（不入库，见 README 权重准备）=====
+*.ply
+*.pth
+*.whl
+*.npy
+*.mp4
+*.png
+*.jpg
+*.jpeg
+
+# ===== 运行输出 ===== 
+outputs/
+
+# ===== 本地 HF 缓存 ===== 
+.cache/
+
+# ===== 系统 ===== 
+Thumbs.db
+Desktop.ini
