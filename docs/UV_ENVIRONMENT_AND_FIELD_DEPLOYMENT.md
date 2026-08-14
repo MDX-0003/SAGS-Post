@@ -141,6 +141,7 @@ PLY 输入 : 由前端从 CameraData\<日期>\ 下选择并传入（SSH 触发�
            CameraData\{日期}\{完整日期}.ply  →  {litegs_path}\data\{日期}\{完整日期}\sparse\0
            （该 sparse 为点三角化/undistorter 产物，含 cameras.bin + images.bin，SAGS 原生支持二进制读取）
 checkpoints : 环境级固定路径（随仓库部署，不需要按项目改）
+bert-base-uncased : 仓库相对路径 SAGS-main\SAGS-main\gaussiansplatting\dependencies\checkpoints\bert-base-uncased\（config text_encoder_type 已指向；现场拷贝该目录或由 setup_sags.ps1 自动填充；model.safetensors 约 420MB 不入库）
 sags-root   : 环境级固定路径（SAGS-main\SAGS-main\gaussiansplatting）
 groundingdino-config : 环境级固定路径（GroundingDINO 仓库内 config）
 ```

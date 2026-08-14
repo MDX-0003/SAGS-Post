@@ -241,11 +241,13 @@ uv pip install -e "$Deps\GroundingDINO" --no-build-isolation
 if ($LASTEXITCODE -ne 0) { Write-Host "  WARNING: GroundingDINO install failed - see docs/UV_ENVIRONMENT_AND_FIELD_DEPLOYMENT.md." -ForegroundColor Yellow }
 
 
-# Pre-download BERT tokenizer (huggingface.co is blocked in CN; use hf-mirror.com)
-Write-Host "  Pre-downloading bert-base-uncased tokenizer (HF mirror fallback)..."
+# Pre-download bert-base-uncased INTO the repo-relative dir (model.safetensors ~420MB; gitignored).
+# GroundingDINO loads from this local dir (config text_encoder_type points there); no HF access needed afterwards.
+# Field machines can also copy the dir manually instead of downloading here.
+Write-Host "  Pre-downloading bert-base-uncased into checkpoints/bert-base-uncased (HF mirror fallback)..."
 $env:HF_ENDPOINT = "https://hf-mirror.com"
-.venv\Scripts\python.exe -c "from transformers import AutoTokenizer; AutoTokenizer.from_pretrained('bert-base-uncased')" 2>$null
-if ($LASTEXITCODE -ne 0) { Write-Host "  WARNING: tokenizer pre-download failed (needs network once; cache is reused afterwards)." -ForegroundColor Yellow }
+.venv\Scripts\python.exe -c "import os; from transformers import AutoTokenizer, BertModel; d=r'SAGS-main/SAGS-main/gaussiansplatting/dependencies/checkpoints/bert-base-uncased'; os.makedirs(d, exist_ok=True); t=AutoTokenizer.from_pretrained('bert-base-uncased'); t.save_pretrained(d); m=BertModel.from_pretrained('bert-base-uncased'); m.save_pretrained(d); print('saved to', d)" 2>$null
+if ($LASTEXITCODE -ne 0) { Write-Host "  WARNING: bert pre-download failed (needs network once; you can copy the dir manually afterwards)." -ForegroundColor Yellow }
 
 # Verification
 $verifyScript = Join-Path $env:TEMP "sags_verify.py"

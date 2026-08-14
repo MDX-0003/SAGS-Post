@@ -71,7 +71,15 @@ cd <SAGS-Post 根目录>
 | `sam_vit_h_4b8939.pth` | 2.4 GB | https://dl.fbaipublicfiles.com/segment_anything/sam_vit_h_4b8939.pth | SAM ViT-H 分割 | ❌ >100MB，超 GitHub 单文件上限 |
 | `groundingdino_swint_ogc.pth` | 662 MB | https://github.com/IDEA-Research/GroundingDINO/releases/download/v0.1.0-alpha/groundingdino_swint_ogc.pth | DINO 检测 | ❌ >100MB |
 
-**运行时自动下载（首次）**：`bert-base-uncased`（tokenizer + 模型，约 440 MB，transformers 从 HuggingFace 拉取）。国内网络需镜像：`$env:HF_ENDPOINT='https://hf-mirror.com'` 后运行一次 `AutoTokenizer.from_pretrained('bert-base-uncased')` 预下载（`setup_sags.ps1` 第 5 步已内置）。
+**bert-base-uncased（本地仓库相对路径，约 420 MB）**：`transformers` 相关文件已随仓库提交（`config.json`/`tokenizer.json`/`vocab.txt` 等），`model.safetensors`（约 420 MB）不入库（>100MB）。目录：`SAGS-main/SAGS-main/gaussiansplatting/dependencies/checkpoints/bert-base-uncased/`。配置 `text_encoder_type` 已指向该相对路径，`get_tokenlizer.py` 会自动锚定仓库根解析；目录缺失时回退 HuggingFace 下载。现场填充方式二选一：
+```powershell
+# 方式 A：setup 脚本自动下载填充（走 hf-mirror.com 镜像）
+.\setup_sags.ps1
+# 或手动：
+$env:HF_ENDPOINT = "https://hf-mirror.com"
+.venv\Scripts\python.exe -c "import os; from transformers import AutoTokenizer, BertModel; d=r'SAGS-main/SAGS-main/gaussiansplatting/dependencies/checkpoints/bert-base-uncased'; os.makedirs(d, exist_ok=True); AutoTokenizer.from_pretrained('bert-base-uncased').save_pretrained(d); BertModel.from_pretrained('bert-base-uncased').save_pretrained(d)"
+```
+方式 B：从已配置好的机器整体拷贝 `checkpoints/bert-base-uncased/` 目录到现场（推荐离线环境）。
 
 ## 快速使用
 

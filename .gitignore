@@ -23,6 +23,8 @@ dist/
 *.pth
 *.whl
 *.npy
+*.safetensors
+*.bin
 *.mp4
 *.png
 *.jpg
