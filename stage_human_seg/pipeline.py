@@ -120,7 +120,7 @@ def build_parser() -> argparse.ArgumentParser:
     advanced.add_argument("--final-actor-min-positive-views", type=int, default=3, help=argparse.SUPPRESS)
     advanced.add_argument("--final-actor-core-envelope-margin", type=float, default=0.45, help=argparse.SUPPRESS)
     advanced.add_argument("--mask-evidence-mode", choices=("footprint", "center"), default="footprint", help=argparse.SUPPRESS)
-    advanced.add_argument("--footprint-max-radius-px", type=float, default=64.0, help=argparse.SUPPRESS)
+    advanced.add_argument("--footprint-max-radius-px", type=float, default=512.0, help=argparse.SUPPRESS)
     advanced.add_argument("--actor-vote-mask-combine", choices=("union", "intersect", "prompt_only"), default="union", help=argparse.SUPPRESS)
     advanced.add_argument("--save-intermediates", action=argparse.BooleanOptionalAction, default=True, help=argparse.SUPPRESS)
     return parser
@@ -178,7 +178,7 @@ def config_from_args(args: argparse.Namespace) -> SegmentationConfig:
         final_actor_limb_expand_iterations=limb["iterations"],
         final_actor_core_envelope_margin=getattr(args, "final_actor_core_envelope_margin", cleanup),
         mask_evidence_mode=getattr(args, "mask_evidence_mode", "footprint"),
-        footprint_max_radius_px=max(float(getattr(args, "footprint_max_radius_px", 64.0)), 1.0),
+        footprint_max_radius_px=max(float(getattr(args, "footprint_max_radius_px", 512.0)), 1.0),
         actor_vote_mask_combine=getattr(args, "actor_vote_mask_combine", "union"),
         save_intermediates=getattr(args, "save_intermediates", True),
         speed_profile=args.speed,

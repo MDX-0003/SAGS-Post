@@ -43,7 +43,12 @@ class SegmentationConfig:
     # what lets the large diffuse splats that actually paint low-texture limbs and
     # feet accumulate evidence. "center" is the legacy center-only behavior.
     mask_evidence_mode: str = "footprint"
-    footprint_max_radius_px: float = 64.0
+    # Screen-space reach of the footprint sampling disc, in pixels. Rasterizer
+    # radii are ~3x sigma_screen, so a 512px cap reaches mask pixels up to a few
+    # hundred pixels away from a large splat's center — the diffuse splats that
+    # paint legs/feet sit 100-300px away from the pixels they cover. A small cap
+    # (e.g. 64) makes footprint evidence degenerate to center evidence for them.
+    footprint_max_radius_px: float = 512.0
     seed_vote_ratio: float = 0.35
     seed_min_visible_views: int = 1
     spatial_expand_radius: float = 0.10

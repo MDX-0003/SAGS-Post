@@ -242,10 +242,20 @@ def depth_consistent(projected_depth: np.ndarray, rendered_depth: np.ndarray, pi
 
 
 def _footprint_unit_offsets() -> np.ndarray:
-    """17 unit offsets: the center plus two rings (0.55, 1.0) of 8 directions each."""
-    angles = np.arange(8, dtype=np.float32) * (np.pi / 4.0)
-    ring = np.stack([np.cos(angles), np.sin(angles)], axis=1).astype(np.float32)
-    return np.concatenate([np.zeros((1, 2), np.float32), 0.55 * ring, ring], axis=0)
+    """33 unit offsets: the center plus rings at 0.33 / 0.66 / 1.0 of the sampling
+    radius (8 + 8 + 16 directions). The outermost ring must be able to reach mask
+    pixels that lie far from a large splat's center — that is the entire point of
+    footprint evidence, so the ring count scales with the radius cap."""
+    angles8 = np.arange(8, dtype=np.float32) * (np.pi / 4.0)
+    angles16 = np.arange(16, dtype=np.float32) * (np.pi / 8.0)
+    ring8 = np.stack([np.cos(angles8), np.sin(angles8)], axis=1).astype(np.float32)
+    ring16 = np.stack([np.cos(angles16), np.sin(angles16)], axis=1).astype(np.float32)
+    return np.concatenate([
+        np.zeros((1, 2), np.float32),
+        0.33 * ring8,
+        0.66 * ring8,
+        ring16,
+    ], axis=0)
 
 
 _FOOTPRINT_UNIT_OFFSETS = _footprint_unit_offsets()
@@ -269,9 +279,11 @@ def _footprint_coverage(
     rendered depth agrees with the Gaussian's own depth — even when the Gaussian's
     center projects elsewhere (off the mask, or off-screen entirely). This is what
     lets the large diffuse splats that actually paint low-texture limbs and feet
-    accumulate votes. Sample weights follow the splat's radial alpha falloff, and
-    footprint sampling is capped at ``footprint_max_radius_px`` so enormous
-    background splats gain nothing beyond what their central region justifies.
+    accumulate votes. The sampling radius spans ``radii * radius_scale`` (about 2x
+    the screen-space sigma, since the rasterizer reports radii ~ 3 sigma), capped at
+    ``footprint_max_radius_px``; sample weights follow the splat's radial alpha
+    falloff, so distant samples contribute proportionally less and enormous
+    background splats gain nothing beyond what their footprint justifies.
     """
     count = len(pixels)
     if count == 0:
@@ -320,7 +332,7 @@ def gaussian_mask_coverage(
     depth_soft_scale: float = 0.35,
     radius_scale: float = 0.65,
     mode: str = "center",
-    footprint_max_radius_px: float = 64.0,
+    footprint_max_radius_px: float = 512.0,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return continuous person evidence and visibility support from a Gaussian footprint.
 
