@@ -36,7 +36,7 @@ result/
 
 # ===== 本地 HF 缓存 ===== 
 .cache/
-
+SAGS-main/SAGS-main/gaussiansplatting/checkpoints/
 # ===== 系统 ===== 
 Thumbs.db
 Desktop.ini

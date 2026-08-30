@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import math
 import sys
@@ -173,8 +173,12 @@ class SagsRenderer:
         valid_w = clip_w > 1e-6
         ndc = np.divide(clip_points[:, :3], clip_w[:, None], out=np.zeros_like(clip_points[:, :3]), where=valid_w[:, None])
         pixels = np.column_stack([(ndc[:, 0] + 1.0) * 0.5 * spec.width, (1.0 - ndc[:, 1]) * 0.5 * spec.height])
-        in_frame = valid_w & (view_points[:, 2] > 0) & (ndc[:, 2] >= 0.0) & (ndc[:, 2] <= 1.0) & (pixels[:, 0] >= 0) & (pixels[:, 0] < spec.width) & (pixels[:, 1] >= 0) & (pixels[:, 1] < spec.height)
-        return np.rint(pixels[in_frame]).astype(np.int32)
+        # Round BEFORE the in-frame test (same as project_visible_gaussians): filtering on
+        # the float value first lets e.g. y=539.6 pass "< height" and then round to 540,
+        # which is out of bounds for a 540-row mask (IndexError downstream).
+        pixel_ids = np.rint(pixels).astype(np.int32)
+        in_frame = valid_w & (view_points[:, 2] > 0) & (ndc[:, 2] >= 0.0) & (ndc[:, 2] <= 1.0) & (pixel_ids[:, 0] >= 0) & (pixel_ids[:, 0] < spec.width) & (pixel_ids[:, 1] >= 0) & (pixel_ids[:, 1] < spec.height)
+        return pixel_ids[in_frame]
 
 
     def project_visible_gaussians(

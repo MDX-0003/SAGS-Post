@@ -1,0 +1,1 @@
+- [种子像素先过滤后取整越界](seed-pixel-round-before-filter.md) — project_gaussian_indices 浮点过滤后 rint 出界 → IndexError index 540；先取整再过滤（2026-08-30 已修，待 commit）

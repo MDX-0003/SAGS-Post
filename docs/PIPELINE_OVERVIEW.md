@@ -45,7 +45,7 @@ scene.ply + COLMAP 相机
 
 ## 3. result 目录产物说明
 
-输出目录默认 `result/<MMDD>/`（由输入 PLY 名 `{MMDD}-{HHMMSS}` 推导）。
+输出目录默认 `result/<MMDD>/<帧名>/`（由输入 PLY 名 `{MMDD}-{HHMMSS}` 推导；每帧一个独立目录，同日期多帧互不覆盖，重跑自动清理可再生中间产物、保留 `-sags.ply` 与 `*_timing.json` 历史）。
 
 ### 3.1 最终结果 PLY（进 viewer / 前端直接使用）
 
@@ -114,7 +114,7 @@ scene.ply + COLMAP 相机
 |---|---:|---|
 | `input_ply` | 必填 | 输入 PLY（标准 62 属性 3DGS 格式） |
 | `--colmap-sparse` | 仓库示例 sparse | 相机目录（文本或二进制 `sparse/0` 均可），**真实数据必须传** |
-| `--output-dir` | `result/<MMDD>/` | 输出目录（由 PLY 名推导） |
+| `--output-dir` | `result/<MMDD>/<帧名>/` | 输出目录（由 PLY 名推导，每帧独立） |
 | `--sags-root` / `--sam-checkpoint` / `--groundingdino-config` / `--groundingdino-checkpoint` | 仓库相对路径 | 环境级，一般不用传 |
 | `--image-width` / `--image-height` | 960 / 540 | 渲染分辨率 |
 | `--device` | cuda | 推理设备 |
@@ -159,7 +159,7 @@ cd E:\work\26.7_SKNJ\SAGS
 # 环境自检
 .venv\Scripts\python.exe scripts\segment_humans_sags.py 0805-140403.ply --dry-run
 
-# 完整运行（输出到 result/0805/0805-140403-sags.ply）
+# 完整运行（输出到 result/0805/0805-140403/0805-140403-sags.ply）
 .venv\Scripts\python.exe scripts\segment_humans_sags.py 0805-140403.ply
 
 # 真实数据（传相机）
@@ -174,5 +174,5 @@ cd E:\work\26.7_SKNJ\SAGS
 | `human_only_adaptive.ply` 为什么有时候更好 | 它不做最后背景裁剪，人物更完整；代价是背景可能略多 |
 | 计时文件里 stage_seconds 怎么看 | 对应第 2 节表格的阶段；想加速主要看 `render_detect_initial_masks` 和 `actor_prompt_voting`（与视图数成正比） |
 | 为什么需要真实相机 sparse | 虚拟相机坐标系与训练不一致会导致黑图/错位；真实 sparse 是位姿复用的关键 |
-| 输出目录怎么控制 | 默认 `result/<MMDD>/` 由 PLY 名推导；也可显式传 `--output-dir` |
+| 输出目录怎么控制 | 默认 `result/<MMDD>/<帧名>/` 由 PLY 名推导（每帧独立目录）；也可显式传 `--output-dir` |
 | 权重在哪 | 见 README「权重准备」：SAM/DINO 放 `checkpoints/`，bert-base-uncased 在 `checkpoints/bert-base-uncased/` |

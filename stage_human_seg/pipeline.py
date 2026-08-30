@@ -4,6 +4,7 @@ import argparse
 import csv
 import json
 import re
+import shutil
 import time
 from datetime import datetime
 from pathlib import Path
@@ -49,10 +50,41 @@ def parse_input_ply_meta(input_ply: Path) -> tuple[str, str, str]:
 
 
 def derive_output_dir(input_ply: Path, root: Path) -> Path:
-    """Default output directory: <repo>/result/<date> for {MMDD}-{HHMMSS} names,
-    otherwise <repo>/result/<stem>."""
+    """Default output directory: <repo>/result/<date>/<stem> for {MMDD}-{HHMMSS}
+    names (a per-frame run dir, so different frames of the same date never
+    overwrite each other), otherwise <repo>/result/<stem>."""
     date, _, stem = parse_input_ply_meta(input_ply)
-    return root / "result" / (date or stem)
+    if date:
+        return root / "result" / date / stem
+    return root / "result" / stem
+
+
+# Regenerable artifacts of a run: removed by _clean_stale_outputs so a rerun
+# into the same directory never leaves stale files behind (e.g. actor_01_*
+# leftovers when the rerun detects a single actor, or overlays of views that
+# are no longer sampled). The final *-sags.ply and *_timing.json history are
+# always kept. Deletion is whitelist-based on purpose: an accidentally reused
+# --output-dir can never wipe unrelated files.
+_REGENERABLE_FILES = {
+    "report.json", "run_config.json", "runtime.json", "virtual_cameras.json",
+    "actor_seeds.json", "gaussian_votes.csv", "confidence_summary.json",
+    "human_only.ply", "human_only_clean.ply", "human_only_adaptive.ply",
+    "human_only_fixed.ply", "human_confidence.ply",
+}
+
+
+def _clean_stale_outputs(output_dir: Path) -> None:
+    """Remove regenerable artifacts from a previous run into output_dir."""
+    if not output_dir.is_dir():
+        return
+    for entry in output_dir.iterdir():
+        if entry.is_dir():
+            if entry.name == "views":
+                shutil.rmtree(entry, ignore_errors=True)
+            continue
+        name = entry.name
+        if name in _REGENERABLE_FILES or (name.startswith("actor_") and name.endswith(".ply")):
+            entry.unlink(missing_ok=True)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -64,10 +96,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("input_ply", type=Path, help="Input 3DGS PLY.")
     parser.add_argument("--output-dir", type=Path, default=None, help="Output directory. Default: <repo>/result/<MMDD> derived from the input PLY name.")
     parser.add_argument("--view-count", type=int, default=12, help="Uniformly sampled real COLMAP views. Use 12 as the default (fast) or 24 for final quality.")
-    parser.add_argument("--max-actors", type=int, default=2, help="Maximum number of central performers to preserve.")
+    parser.add_argument("--max-actors", type=int, default=4, help="Maximum number of central performers to preserve.")
     parser.add_argument("--actor-reference-view", default="colmap_000001", help="Reference COLMAP view used to anchor actors; use auto only if this view is unsuitable.")
     parser.add_argument("--speed", choices=("quality", "balanced", "fast"), default="balanced", help="balanced keeps current quality; fast renders fewer/smaller views; quality uses full resolution.")
-    parser.add_argument("--completeness", type=float, default=0.8, metavar="0..1", help="Human recall strength in [0,1]. Higher retains more limbs and nearby points; 0.5 is balanced.")
+    parser.add_argument("--completeness", type=float, default=1.0, metavar="0..1", help="Human recall strength in [0,1]. Higher retains more limbs and nearby points; 0.5 is balanced.")
     parser.add_argument("--background-cleanup", type=float, default=0.9, metavar="0..1", help="Far-background cleanup strength in [0,1]. Higher removes more distant background; 0.5 is balanced.")
     parser.add_argument("--limb-expansion", type=float, default=1.0, metavar="0..1", help="Low-confidence limb completion strength in [0,1]. Higher recovers more legs, feet, and clothing; 0.5 is balanced.")
     parser.add_argument("--dry-run", action="store_true", help="Validate paths and dependencies without GPU inference.")
@@ -187,6 +219,7 @@ def run(config: SegmentationConfig, sags_root: Path | None = None) -> RunReport:
     started_wall = datetime.now().astimezone()
     stage_seconds: dict[str, float] = {}
     sags_root = sags_root or config.sags_root
+    _clean_stale_outputs(config.output_dir)
     config.output_dir.mkdir(parents=True, exist_ok=True)
     audit_dir = config.output_dir / "views"
     audit_dir.mkdir(exist_ok=True)
