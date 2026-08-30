@@ -24,7 +24,7 @@
 
 ```text
 SAGS-Post/
-├─ .venv/                          # uv 虚拟环境（Python 3.11，不入库）
+├─ .venv/                          # uv 虚拟环境（Python 3.10，不入库）
 ├─ setup_sags.ps1                  # 一键部署脚本（uv + 本地 wheel + ninja + 全部补丁）
 ├─ requirements.txt                # 基础依赖
 ├─ scripts/segment_humans_sags.py  # 分割入口
@@ -56,9 +56,9 @@ cd <SAGS-Post 根目录>
 .\setup_sags.ps1
 ```
 
-脚本 6 步：前置检查 → Python 3.11 + venv → torch 2.7.0+cu128（**优先本地 wheel**）→ 基础依赖 → CUDA 扩展（ninja + sm_120）→ 分割模型 + 验证。断点续跑：`-SkipTo N`。
+脚本 6 步：前置检查 → Python 3.10 + venv → torch 2.7.0+cu128（**优先本地 wheel**）→ 基础依赖 → CUDA 扩展（ninja + sm_120）→ 分割模型 + 验证。断点续跑：`-SkipTo N`。
 
-**已验证环境**（测试机 RTX 5080 / CUDA 12.8 / Windows）：Python 3.11.15、torch 2.7.0+cu128、diff-gaussian-rasterization + simple-knn（sm_120 编译通过）、segment-anything、GroundingDINO `_C`（已打补丁）、transformers 4.44.2。
+**已验证环境**（测试机 RTX 5080 / CUDA 12.8 / Windows）：torch 2.7.0+cu128、diff-gaussian-rasterization + simple-knn（sm_120 编译通过）、segment-anything、GroundingDINO `_C`（已打补丁）、transformers 4.44.2。Python 当前为 **3.10**（2026-08-30 自 3.11 切换：复用本地 cp310 torch wheel，与本机 LiteGSwin 完全同栈；测试机原始验证于 3.11）。
 
 > 完整手动步骤、版本钉死理由与现场替换清单见 `docs/UV_ENVIRONMENT_AND_FIELD_DEPLOYMENT.md`。
 
@@ -73,7 +73,7 @@ cd <SAGS-Post 根目录>
 
 **bert-base-uncased（本地仓库相对路径，约 420 MB）**：`transformers` 相关文件已随仓库提交（`config.json`/`tokenizer.json`/`vocab.txt` 等），`model.safetensors`（约 420 MB）不入库（>100MB）。目录：`SAGS-main/SAGS-main/gaussiansplatting/dependencies/checkpoints/bert-base-uncased/`。配置 `text_encoder_type` 已指向该相对路径，`get_tokenlizer.py` 会自动锚定仓库根解析；目录缺失时回退 HuggingFace 下载。现场填充方式二选一：
 ```powershell
-# 方式 A：setup 脚本自动下载填充（走 hf-mirror.com 镜像）
+# 方式 A：setup 脚本自动下载填充（走 hf-mirror.com 镜像；检测到 model.safetensors 已存在时自动跳过）
 .\setup_sags.ps1
 # 或手动：
 $env:HF_ENDPOINT = "https://hf-mirror.com"
@@ -152,7 +152,7 @@ PLY  : 前端从 CameraData\<日期>\ 选择，直接传绝对路径
 | 编译时 cl 处理 .cu | `uv pip install ninja`（脚本已内置） |
 | simple-knn `-e` 报 could not create pyd | 非 editable：`uv pip install . --no-build-isolation`（脚本已内置） |
 | `BertModel has no get_head_mask` | 钉 `transformers==4.44.2`（脚本已内置） |
-| 连不上 huggingface.co | `HF_ENDPOINT=https://hf-mirror.com` 预下载 tokenizer（脚本已内置） |
+| 连不上 huggingface.co | bert 权重就位后完全离线（脚本检测到即跳过下载）；缺失时走 `HF_ENDPOINT=https://hf-mirror.com` 或从已配置机器整体拷贝目录（脚本已内置） |
 | 导入 gaussiansplatting 失败 | `--sags-root` 传包目录或其父目录均可 |
 | 虚拟相机黑图 | 必须用真实 COLMAP sparse（`--colmap-sparse`） |
 

@@ -4,7 +4,10 @@
 
 .DESCRIPTION
     Sets up the complete SAGS environment on a Windows machine with an NVIDIA GPU.
-    Verified: RTX 5080 (sm_120) / CUDA 12.8 / Python 3.11 / torch 2.7.0+cu128.
+    Verified: RTX 5080 (sm_120) / CUDA 12.8 / torch 2.7.0+cu128.
+    Python: 3.10 (switched from 3.11 to reuse the local cp310 torch wheel;
+    same stack as LiteGSwin on this machine, whose cp310 venv runs this exact
+    torch/torchvision/torchaudio build).
     Run this from the repository root (the directory containing this script).
 
 .PREREQUISITES
@@ -18,6 +21,7 @@
 
 .EXAMPLE
     .\setup_sags.ps1
+    .\setup_sags.ps1 -TorchWheel C:\code\torch-2.7.0+cu128-cp310-cp310-win_amd64.whl
     .\setup_sags.ps1 -SkipTo 4                 (skip to CUDA extensions build)
     .\setup_sags.ps1 -SkipTo 5                 (skip to verification only)
 #>
@@ -25,6 +29,7 @@
 param(
     [string]$CudaPath = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.8",
     [string]$VsMsbcPath = "",
+    [string]$TorchWheel = "",
     [switch]$SkipCudaExtensions = $false,
     [ValidateSet(0, 1, 2, 3, 4, 5)]
     [int]$SkipTo = 0
@@ -43,7 +48,7 @@ $Submodules = "$GaussRoot\submodules"
 $Deps       = "$GaussRoot\dependencies"
 
 Write-Host "==============================================" -ForegroundColor Cyan
-Write-Host "  SAGS Environment Setup (uv + torch 2.7.0+cu128)" -ForegroundColor Cyan
+Write-Host "  SAGS Environment Setup (uv + Python 3.10 + torch 2.7.0+cu128)" -ForegroundColor Cyan
 if ($SkipTo -gt 0) { Write-Host "  (Skipping to step $SkipTo)" -ForegroundColor Yellow }
 Write-Host "==============================================" -ForegroundColor Cyan
 Write-Host ""
@@ -105,29 +110,29 @@ if ($clPath -and (Test-Path $clPath)) {
 Write-Host ""
 }
 
-# ---- Step 1: Python 3.11 + venv ----
+# ---- Step 1: Python 3.10 + venv ----
 if (Should-Run 1) {
-Write-Host "[1/6] Setting up Python 3.11 virtual environment..." -ForegroundColor Yellow
+Write-Host "[1/6] Setting up Python 3.10 virtual environment..." -ForegroundColor Yellow
 
-uv python install 3.11
+uv python install 3.10
 if ($LASTEXITCODE -ne 0) {
     Write-Host "  WARNING: uv python install returned exit code $LASTEXITCODE" -ForegroundColor Yellow
 }
 
 $needRecreate = $true
-if (Test-Path ".venv\pyvenv.cfg") {
-    $cfg = Get-Content ".venv\pyvenv.cfg" -Raw
-    if ($cfg -match 'home\s*=\s*(.+)$') {
-        $homePath = $Matches[1].Trim()
-        if (Test-Path (Join-Path $homePath "python.exe")) {
-            Write-Host "  [SKIP] .venv already exists (home: $homePath)"
-            $needRecreate = $false
-        }
+if (Test-Path ".venv\Scripts\python.exe") {
+    $venvVer = ""
+    try { $venvVer = (& .venv\Scripts\python.exe --version 2>$null | Out-String).Trim() } catch { }
+    if ($venvVer -like "Python 3.10*") {
+        Write-Host "  [SKIP] .venv already exists ($venvVer)"
+        $needRecreate = $false
+    } elseif ($venvVer) {
+        Write-Host "  Existing .venv is $venvVer but 3.10 is required - recreating" -ForegroundColor Yellow
     }
 }
 if ($needRecreate) {
     if (Test-Path ".venv") { Remove-Item -Recurse -Force .venv }
-    uv venv --python 3.11 .venv
+    uv venv --python 3.10 .venv
     if ($LASTEXITCODE -ne 0) {
         Write-Host "  ERROR: Failed to create virtual environment." -ForegroundColor Red
         exit 1
@@ -141,8 +146,24 @@ Write-Host ""
 if (Should-Run 2) {
 Write-Host "[2/6] Installing PyTorch 2.7.0 with CUDA 12.8..." -ForegroundColor Yellow
 Write-Host "  Preferring local wheel if present (kept on disk, never deleted)..." -ForegroundColor Cyan
-$localTorchWhl = Get-ChildItem -Path $RootDir -Filter "torch-2.7.0+cu128-cp311*.whl" -ErrorAction SilentlyContinue |
-                  Sort-Object LastWriteTime -Descending | Select-Object -First 1
+# Wheel resolution order: -TorchWheel param > repo root > parent of repo root.
+# cp310 must match the Python 3.10 venv created in step 1.
+$localTorchWhl = $null
+if ($TorchWheel) {
+    if (Test-Path $TorchWheel) {
+        $localTorchWhl = Get-Item $TorchWheel
+    } else {
+        Write-Host "  WARNING: -TorchWheel not found ($TorchWheel) - falling back to auto-detect" -ForegroundColor Yellow
+    }
+}
+if (-not $localTorchWhl) {
+    $localTorchWhl = Get-ChildItem -Path $RootDir -Filter "torch-2.7.0+cu128-cp310*.whl" -ErrorAction SilentlyContinue |
+                     Sort-Object LastWriteTime -Descending | Select-Object -First 1
+}
+if (-not $localTorchWhl) {
+    $localTorchWhl = Get-ChildItem -Path (Split-Path $RootDir -Parent) -Filter "torch-2.7.0+cu128-cp310*.whl" -ErrorAction SilentlyContinue |
+                     Sort-Object LastWriteTime -Descending | Select-Object -First 1
+}
 
 if ($localTorchWhl) {
     Write-Host "  Found local wheel: $($localTorchWhl.Name) ($([math]::Round($localTorchWhl.Length/1GB,2)) GB) - installing from it"
@@ -153,10 +174,14 @@ if ($localTorchWhl) {
 }
 if ($LASTEXITCODE -ne 0) {
     Write-Host "  ERROR: PyTorch install failed. If download stalls, manually download the wheel once and re-run:" -ForegroundColor Red
-    Write-Host "    curl.exe -L -C - -o torch-2.7.0+cu128-cp311-cp311-win_amd64.whl https://download.pytorch.org/whl/cu128/torch-2.7.0%2Bcu128-cp311-cp311-win_amd64.whl" -ForegroundColor Red
+    Write-Host "    curl.exe -L -C - -o torch-2.7.0+cu128-cp310-cp310-win_amd64.whl https://download.pytorch.org/whl/cu128/torch-2.7.0%2Bcu128-cp310-cp310-win_amd64.whl" -ForegroundColor Red
     exit 1
 }
-Write-Host "  [OK] PyTorch 2.7.0+cu128 installed (local wheel kept at $($localTorchWhl.FullName))"
+if ($localTorchWhl) {
+    Write-Host "  [OK] PyTorch 2.7.0+cu128 installed (local wheel kept at $($localTorchWhl.FullName))"
+} else {
+    Write-Host "  [OK] PyTorch 2.7.0+cu128 installed (downloaded from PyTorch CDN)"
+}
 Write-Host ""
 }
 
@@ -180,7 +205,10 @@ if (-not $SkipCudaExtensions) {
     # Detect GPU architecture (RTX 5080 -> sm_120)
     $arch = $null
     try {
-        $archStr = .venv\Scripts\python.exe -c "import torch; cc=torch.cuda.get_device_capability(); print(f'{cc[0]}{cc[1]}')" 2>$null
+        # No stderr redirect here: under Windows PowerShell 5.1, `2>$null` combined with
+        # $ErrorActionPreference=Stop turns any python stderr into a terminating
+        # NativeCommandError (same landmine as the bert download in step 5).
+        $archStr = .venv\Scripts\python.exe -c "import torch; cc=torch.cuda.get_device_capability(); print(f'{cc[0]}{cc[1]}')"
         if ($archStr -match '^\d+$') { $arch = $archStr.Trim() }
     } catch { }
     if (-not $arch) {
@@ -241,13 +269,35 @@ uv pip install -e "$Deps\GroundingDINO" --no-build-isolation
 if ($LASTEXITCODE -ne 0) { Write-Host "  WARNING: GroundingDINO install failed - see docs/UV_ENVIRONMENT_AND_FIELD_DEPLOYMENT.md." -ForegroundColor Yellow }
 
 
-# Pre-download bert-base-uncased INTO the repo-relative dir (model.safetensors ~420MB; gitignored).
+# bert-base-uncased weights for GroundingDINO's text encoder (model.safetensors ~420MB; gitignored).
 # GroundingDINO loads from this local dir (config text_encoder_type points there); no HF access needed afterwards.
-# Field machines can also copy the dir manually instead of downloading here.
-Write-Host "  Pre-downloading bert-base-uncased into checkpoints/bert-base-uncased (HF mirror fallback)..."
-$env:HF_ENDPOINT = "https://hf-mirror.com"
-.venv\Scripts\python.exe -c "import os; from transformers import AutoTokenizer, BertModel; d=r'SAGS-main/SAGS-main/gaussiansplatting/dependencies/checkpoints/bert-base-uncased'; os.makedirs(d, exist_ok=True); t=AutoTokenizer.from_pretrained('bert-base-uncased'); t.save_pretrained(d); m=BertModel.from_pretrained('bert-base-uncased'); m.save_pretrained(d); print('saved to', d)" 2>$null
-if ($LASTEXITCODE -ne 0) { Write-Host "  WARNING: bert pre-download failed (needs network once; you can copy the dir manually afterwards)." -ForegroundColor Yellow }
+# Download ONLY when weights are missing - a manually copied dir (field deployment) is honored as-is.
+$bertDir = Join-Path $RootDir "SAGS-main\SAGS-main\gaussiansplatting\dependencies\checkpoints\bert-base-uncased"
+$bertWeights = Get-ChildItem -Path $bertDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -in @("model.safetensors", "pytorch_model.bin") }
+if ($bertWeights) {
+    Write-Host "  [SKIP] bert-base-uncased weights already present: $bertDir\$($bertWeights[0].Name) ($([math]::Round($bertWeights[0].Length/1MB,1)) MB)"
+} else {
+    Write-Host "  Downloading bert-base-uncased into checkpoints (HF mirror; ~420MB; needs network once)..."
+    $env:HF_ENDPOINT = "https://hf-mirror.com"
+    # Run via temp .py with NO stderr redirect: under Windows PowerShell 5.1, `2>$null`
+    # combined with $ErrorActionPreference=Stop wraps the python traceback into a
+    # terminating NativeCommandError that aborts the whole script at this line.
+    $bertScript = Join-Path $env:TEMP "sags_bert_download.py"
+@"
+import os
+from transformers import AutoTokenizer, BertModel
+d = r"$bertDir"
+os.makedirs(d, exist_ok=True)
+t = AutoTokenizer.from_pretrained("bert-base-uncased")
+t.save_pretrained(d)
+m = BertModel.from_pretrained("bert-base-uncased")
+m.save_pretrained(d)
+print("saved to", d)
+"@ | Out-File -Encoding utf8 -FilePath $bertScript
+    .venv\Scripts\python.exe $bertScript
+    if ($LASTEXITCODE -ne 0) { Write-Host "  WARNING: bert download failed (network?). Copy a complete bert-base-uncased dir (with model.safetensors) into the checkpoints dir and re-run -SkipTo 5." -ForegroundColor Yellow }
+    Remove-Item $bertScript -ErrorAction SilentlyContinue
+}
 
 # Verification
 $verifyScript = Join-Path $env:TEMP "sags_verify.py"
