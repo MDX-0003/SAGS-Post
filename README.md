@@ -153,6 +153,7 @@ PLY  : 前端从 CameraData\<日期>\ 选择，直接传绝对路径
 | simple-knn `-e` 报 could not create pyd | 非 editable：`uv pip install . --no-build-isolation`（脚本已内置） |
 | `BertModel has no get_head_mask` | 钉 `transformers==4.44.2`（脚本已内置） |
 | 连不上 huggingface.co | bert 权重就位后完全离线（脚本检测到即跳过下载）；缺失时走 `HF_ENDPOINT=https://hf-mirror.com` 或从已配置机器整体拷贝目录（脚本已内置） |
+| `uv trampoline ... entity not found` | uv 基础解释器 junction 在部分训练机上创建即损坏（疑似杀软干扰）；重跑 setup_sags.ps1 自动重建（已内置），手动：`rmdir` + `mklink /J` 指向 `cpython-3.10.20-...` |
 | 导入 gaussiansplatting 失败 | `--sags-root` 传包目录或其父目录均可 |
 | 虚拟相机黑图 | 必须用真实 COLMAP sparse（`--colmap-sparse`） |
 

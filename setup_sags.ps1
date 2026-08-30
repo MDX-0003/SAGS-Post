@@ -119,6 +119,36 @@ if ($LASTEXITCODE -ne 0) {
     Write-Host "  WARNING: uv python install returned exit code $LASTEXITCODE" -ForegroundColor Yellow
 }
 
+# Base-python junction health check + auto-repair.
+# Seen on two training workers: the unversioned junction uv refreshes during
+# `uv python install 3.10` (cpython-3.10-windows-x86_64-none -> cpython-3.10.20-...)
+# was corrupted AT CREATION (suspected AV/filter-driver race; uv version irrelevant -
+# reproduced on both 0.11.28 and 0.11.29, never on the dev host). Traversal of the
+# broken link resolves to an EMPTY directory while the versioned target is fine, so
+# every uv trampoline (.venv\Scripts\python.exe) dies with:
+#   "uv trampoline failed to spawn Python child process / entity not found (os error 2)".
+# Detect and rebuild the link (mklink /J) before it can poison the venv logic below.
+$uvPyRoot = if ($env:UV_PYTHON_INSTALL_DIR) { $env:UV_PYTHON_INSTALL_DIR } else { Join-Path $env:APPDATA "uv\python" }
+$baseLink = Join-Path $uvPyRoot "cpython-3.10-windows-x86_64-none"
+if (-not (Test-Path (Join-Path $baseLink "python.exe"))) {
+    $real = Get-ChildItem -Path $uvPyRoot -Directory -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '^cpython-3\.10\.\d+-windows-x86_64-none$' } |
+            Sort-Object { [version]($_.Name -replace '^cpython-', '' -replace '-windows.*$', '') } -Descending |
+            Select-Object -First 1
+    if ($real -and (Test-Path (Join-Path $real.FullName "python.exe"))) {
+        Write-Host "  Base-python link broken/missing - rebuilding: $baseLink -> $($real.Name)" -ForegroundColor Yellow
+        if (Test-Path $baseLink) { cmd /c rmdir "$baseLink" }
+        cmd /c mklink /J "$baseLink" "$($real.FullName)" | Out-Null
+        if (-not (Test-Path (Join-Path $baseLink "python.exe"))) {
+            Write-Host "  ERROR: junction repair failed - base python unusable at $baseLink" -ForegroundColor Red
+            exit 1
+        }
+        Write-Host "  [OK] Base-python junction repaired"
+    } else {
+        Write-Host "  WARNING: no usable uv-managed CPython 3.10 found under $uvPyRoot" -ForegroundColor Yellow
+    }
+}
+
 $needRecreate = $true
 if (Test-Path ".venv\Scripts\python.exe") {
     $venvVer = ""
@@ -128,6 +158,8 @@ if (Test-Path ".venv\Scripts\python.exe") {
         $needRecreate = $false
     } elseif ($venvVer) {
         Write-Host "  Existing .venv is $venvVer but 3.10 is required - recreating" -ForegroundColor Yellow
+    } else {
+        Write-Host "  Existing .venv python failed to start (broken venv) - recreating" -ForegroundColor Yellow
     }
 }
 if ($needRecreate) {

@@ -119,6 +119,9 @@ def build_parser() -> argparse.ArgumentParser:
     advanced.add_argument("--actor-seed-count", type=int, default=40, help=argparse.SUPPRESS)
     advanced.add_argument("--final-actor-min-positive-views", type=int, default=3, help=argparse.SUPPRESS)
     advanced.add_argument("--final-actor-core-envelope-margin", type=float, default=0.45, help=argparse.SUPPRESS)
+    advanced.add_argument("--mask-evidence-mode", choices=("footprint", "center"), default="footprint", help=argparse.SUPPRESS)
+    advanced.add_argument("--footprint-max-radius-px", type=float, default=64.0, help=argparse.SUPPRESS)
+    advanced.add_argument("--actor-vote-mask-combine", choices=("union", "intersect", "prompt_only"), default="union", help=argparse.SUPPRESS)
     advanced.add_argument("--save-intermediates", action=argparse.BooleanOptionalAction, default=True, help=argparse.SUPPRESS)
     return parser
 
@@ -174,6 +177,9 @@ def config_from_args(args: argparse.Namespace) -> SegmentationConfig:
         final_actor_limb_expand_radius=limb["radius"],
         final_actor_limb_expand_iterations=limb["iterations"],
         final_actor_core_envelope_margin=getattr(args, "final_actor_core_envelope_margin", cleanup),
+        mask_evidence_mode=getattr(args, "mask_evidence_mode", "footprint"),
+        footprint_max_radius_px=max(float(getattr(args, "footprint_max_radius_px", 64.0)), 1.0),
+        actor_vote_mask_combine=getattr(args, "actor_vote_mask_combine", "union"),
         save_intermediates=getattr(args, "save_intermediates", True),
         speed_profile=args.speed,
         dry_run=args.dry_run,
@@ -275,6 +281,11 @@ def run(config: SegmentationConfig, sags_root: Path | None = None) -> RunReport:
         detections = detect_people(rendered.rgb, semantic_models, config)
         masks = segment_people_instances(rendered.rgb, detections, semantic_models, config)
         indices, pixels, point_depths, radii = renderer.project_visible_gaussians(camera, rendered.visibility_filter, rendered.radii)
+        # Splat-footprint voting needs every Gaussian whose splat reaches into the
+        # view, including centers that project off-screen; seed selection keeps the
+        # strict center-in-frame projection.
+        vote_margin = config.footprint_max_radius_px if config.mask_evidence_mode == "footprint" else 0.0
+        vote_indices, vote_pixels, vote_depths, vote_radii = renderer.project_visible_gaussians(camera, rendered.visibility_filter, rendered.radii, center_margin_px=vote_margin)
         person_mask = np.any(np.stack(masks, axis=0), axis=0) if masks else np.zeros(rendered.rgb.shape[:2], dtype=bool)
         mask_ratio = float(person_mask.mean())
         alpha_mean = float(rendered.alpha.mean())
@@ -287,7 +298,7 @@ def run(config: SegmentationConfig, sags_root: Path | None = None) -> RunReport:
             rejection = "person_mask_covers_too_much_of_view"
         elif not detections:
             rejection = "no_person_detection"
-        cached = {"camera": camera, "rendered": rendered, "detections": detections, "masks": masks, "indices": indices, "pixels": pixels, "depths": point_depths, "radii": radii, "accepted": rejection is None, "rejection": rejection}
+        cached = {"camera": camera, "rendered": rendered, "detections": detections, "masks": masks, "indices": indices, "pixels": pixels, "depths": point_depths, "radii": radii, "vote_indices": vote_indices, "vote_pixels": vote_pixels, "vote_depths": vote_depths, "vote_radii": vote_radii, "accepted": rejection is None, "rejection": rejection}
         cached_views.append(cached)
         for detection_index, (detection, mask) in enumerate(zip(detections, masks)):
             coverage, support = gaussian_mask_coverage(mask, rendered.depth, pixels, point_depths, radii, config.depth_tolerance, config.depth_evidence_mode, config.depth_soft_scale)
@@ -339,6 +350,7 @@ def run(config: SegmentationConfig, sags_root: Path | None = None) -> RunReport:
         camera = cached["camera"]
         rendered = cached["rendered"]
         indices, pixels, point_depths, radii = cached["indices"], cached["pixels"], cached["depths"], cached["radii"]
+        vote_indices, vote_pixels, vote_depths, vote_radii = cached["vote_indices"], cached["vote_pixels"], cached["vote_depths"], cached["vote_radii"]
         projected_seeds = [renderer.project_gaussian_indices(camera, actor.gaussian_indices) for actor in actor_seeds]
         for actor_position, (actor, votes, seed_pixels) in enumerate(zip(actor_seeds, actor_votes, projected_seeds)):
             if len(seed_pixels) < config.actor_prompt_min_points:
@@ -348,27 +360,38 @@ def run(config: SegmentationConfig, sags_root: Path | None = None) -> RunReport:
             matched_mask, matched_detection, match_score = choose_actor_instance_mask(cached["masks"], cached["detections"], seed_pixels, actor.reference_box, config.image_width, config.image_height, config.actor_instance_match_min_score, config.actor_instance_match_box_weight)
             prompt_box = cached["detections"][matched_detection].box_xyxy if matched_detection is not None else make_prompt_box(actor.reference_box, config.image_width, config.image_height, config.actor_prompt_box_scale)
             prompt_mask = segment_with_point_prompts(rendered.rgb, seed_pixels, semantic_models, config, prompt_box, negative_points)
+            vote_mask = prompt_mask
             if matched_mask is not None:
                 # DINO/SAM instance matching is a disambiguation prior, not a hard crop:
                 # hard intersection removed kneeling limbs when the detector box was partial.
                 overlap_ratio = float(np.count_nonzero(prompt_mask & matched_mask) / max(np.count_nonzero(prompt_mask), 1))
-                if overlap_ratio >= 0.30:
-                    prompt_mask &= matched_mask
-            mask_area_ratio = float(prompt_mask.mean())
+                if config.actor_vote_mask_combine == "intersect":
+                    if overlap_ratio >= 0.30:
+                        vote_mask = prompt_mask & matched_mask
+                elif config.actor_vote_mask_combine == "union":
+                    # Point prompts preserve instance identity but systematically drop
+                    # low-texture regions (feet, dark limbs): SAM snaps to the confident
+                    # body part the seeds sit on. The box-prompted instance mask covers
+                    # those pixels, so union restores their recall while staying
+                    # instance-local (one mask per detection, never merged).
+                    vote_mask = prompt_mask | matched_mask
+            mask_area_ratio = float(vote_mask.mean())
             mask_quality = min(1.0, config.actor_max_prompt_mask_area_ratio / max(mask_area_ratio, 1e-6))
             match_quality = min(1.0, match_score / max(config.actor_min_instance_match_score, 1e-6))
             vote_weight = max(config.actor_mask_vote_weight_floor, mask_quality * match_quality)
             accepted = mask_area_ratio <= config.actor_max_prompt_mask_area_ratio or vote_weight > config.actor_mask_vote_weight_floor
-            coverage, support = gaussian_mask_coverage(prompt_mask, rendered.depth, pixels, point_depths, radii, config.depth_tolerance, config.depth_evidence_mode, config.depth_soft_scale)
+            coverage, support = gaussian_mask_coverage(vote_mask, rendered.depth, vote_pixels, vote_depths, vote_radii, config.depth_tolerance, config.depth_evidence_mode, config.depth_soft_scale, mode=config.mask_evidence_mode, footprint_max_radius_px=config.footprint_max_radius_px)
             if accepted:
                 coverage = coverage * vote_weight
-                voted_count = votes.add_view(indices, coverage, support, config.positive_weight, config.negative_weight, config.mask_outside_policy)
+                voted_count = votes.add_view(vote_indices, coverage, support, config.positive_weight, config.negative_weight, config.mask_outside_policy)
             else:
                 voted_count = 0
             actor_audit.append({"actor": actor.actor_index, "view": camera.name, "prompt_points": int(len(seed_pixels)), "negative_prompt_points": int(len(negative_points)), "matched_detection_index": matched_detection, "instance_match_score": match_score, "mask_area_ratio": mask_area_ratio, "vote_weight": vote_weight, "voted_gaussians": int(voted_count), "accepted": accepted})
             if config.save_intermediates:
-                np.save(audit_dir / f"{camera.name}_actor_{actor.actor_index:02d}_prompt_mask.npy", prompt_mask)
-                save_prompt_overlay(audit_dir / f"{camera.name}_actor_{actor.actor_index:02d}_prompt_overlay.png", rendered.rgb, prompt_mask, seed_pixels, colors[actor.actor_index % len(colors)])
+                # The saved "prompt mask" is the mask that actually received votes
+                # (prompt combined with the matched instance per actor_vote_mask_combine).
+                np.save(audit_dir / f"{camera.name}_actor_{actor.actor_index:02d}_prompt_mask.npy", vote_mask)
+                save_prompt_overlay(audit_dir / f"{camera.name}_actor_{actor.actor_index:02d}_prompt_overlay.png", rendered.rgb, vote_mask, seed_pixels, colors[actor.actor_index % len(colors)])
 
     stage_seconds["actor_prompt_voting"] = time.perf_counter() - phase_started
     phase_started = time.perf_counter()
@@ -429,6 +452,7 @@ def run(config: SegmentationConfig, sags_root: Path | None = None) -> RunReport:
     report.retained_ratio = float(retained.mean())
     report.status = "ok" if report.retained_gaussians else "no_people_detected"
     report.notes.append(f"Seed-transfer actor prompting used {len(actor_seeds)} anchored actors and {sum(len(actor.gaussian_indices) for actor in actor_seeds)} 3D seed Gaussians.")
+    report.notes.append(f"Vote evidence: mask_evidence_mode={config.mask_evidence_mode} (footprint radius <= {config.footprint_max_radius_px:.0f}px), actor_vote_mask_combine={config.actor_vote_mask_combine}.")
     _write_timing_files(config, report, started_wall)
     write_json(config.output_dir / "report.json", report.to_dict())
     return report

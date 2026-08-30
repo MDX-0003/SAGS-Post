@@ -175,6 +175,7 @@ groundingdino-config : 环境级固定路径（GroundingDINO 仓库内 config）
 | DLL load failed 导入 _C | 多为 venv 中 torch 版本与 pyd 编译时不一致；在目标 venv 中重建 GroundingDINO |
 | simple-knn `uv pip install -e` 报 could not create pyd | 该包无包结构，editable 打包失败；改用非 editable：`uv pip install . --no-build-isolation` |
 | AttributeError: BertModel has no get_head_mask | transformers 装成了 5.x；钉回 4.x：`uv pip install "transformers<5"` |
+| uv trampoline failed to spawn Python child process / entity not found | uv 的无版本号基础解释器 junction（`...\uv\python\cpython-3.10-windows-x86_64-none` → `cpython-3.10.20-...`）在部分训练机上**创建即损坏**（疑似杀软/过滤驱动干扰；uv 0.11.28/0.11.29 均可复现，主机从未复现）：穿越为空目录，所有 venv 跳板（`.venv\Scripts\python.exe`）报 `entity not found (os error 2)`，LiteGSWin venv 同样受害。重跑 setup_sags.ps1 会自动检测并重建（Step 1 新增自愈）；手动修复：`rmdir` 该 junction 后 `mklink /J` 指向 `cpython-3.10.20-windows-x86_64-none` |
 | OSError: couldn't connect to huggingface.co | 国内网络被墙；bert 权重已就位时完全离线可用（setup 脚本检测到 model.safetensors 即跳过下载）；缺失时设 `HF_ENDPOINT=https://hf-mirror.com` 下载，或从已配置机器整体拷贝 bert-base-uncased 目录 |
 | 无 ninja 时编译报 cl 处理 .cu | `uv pip install ninja` 后重编（torch 2.7 默认 ninja 后端） |
 

@@ -186,8 +186,15 @@ class SagsRenderer:
         spec: VirtualCameraSpec,
         visibility_filter: np.ndarray,
         radii: np.ndarray | None = None,
+        center_margin_px: float = 0.0,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """Project centers with the same row-vector matrix convention used by SAGS rasterization."""
+        """Project centers with the same row-vector matrix convention used by SAGS rasterization.
+
+        With ``center_margin_px`` > 0, centers up to that many pixels outside the
+        frame are also returned (pixels may be negative or beyond the bounds), so
+        splat footprints that reach into the view can be evaluated even though the
+        center itself projects off-screen.
+        """
         if self.gaussians is None:
             raise RuntimeError("Call load_ply() before projection.")
         xyz = self.gaussians.get_xyz.detach().cpu().numpy()
@@ -211,14 +218,15 @@ class SagsRenderer:
         pixels_y = (1.0 - ndc[:, 1]) * 0.5 * spec.height
         pixels = np.column_stack([np.rint(pixels_x), np.rint(pixels_y)]).astype(np.int32)
         depths = view_points[:, 2]
+        margin = float(center_margin_px)
         in_frame = (
             valid_w
             & (ndc[:, 2] >= 0.0)
             & (ndc[:, 2] <= 1.0)
-            & (pixels[:, 0] >= 0)
-            & (pixels[:, 0] < spec.width)
-            & (pixels[:, 1] >= 0)
-            & (pixels[:, 1] < spec.height)
+            & (pixels[:, 0] >= -margin)
+            & (pixels[:, 0] < spec.width + margin)
+            & (pixels[:, 1] >= -margin)
+            & (pixels[:, 1] < spec.height + margin)
         )
         if radii is None:
             projected_radii = np.ones(len(visible_indices), dtype=np.float32)
@@ -233,6 +241,74 @@ def depth_consistent(projected_depth: np.ndarray, rendered_depth: np.ndarray, pi
     return np.isfinite(sampled_depth) & (sampled_depth > 0) & (relative_error <= tolerance)
 
 
+def _footprint_unit_offsets() -> np.ndarray:
+    """17 unit offsets: the center plus two rings (0.55, 1.0) of 8 directions each."""
+    angles = np.arange(8, dtype=np.float32) * (np.pi / 4.0)
+    ring = np.stack([np.cos(angles), np.sin(angles)], axis=1).astype(np.float32)
+    return np.concatenate([np.zeros((1, 2), np.float32), 0.55 * ring, ring], axis=0)
+
+
+_FOOTPRINT_UNIT_OFFSETS = _footprint_unit_offsets()
+
+
+def _footprint_coverage(
+    person_mask: np.ndarray,
+    rendered_depth: np.ndarray,
+    pixels: np.ndarray,
+    projected_depth: np.ndarray,
+    radii: np.ndarray,
+    depth_tolerance: float,
+    depth_evidence_mode: str,
+    depth_soft_scale: float,
+    radius_scale: float,
+    footprint_max_radius_px: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Depth-gated person evidence from each Gaussian's projected splat footprint.
+
+    A Gaussian receives evidence whenever its splat covers person-mask pixels whose
+    rendered depth agrees with the Gaussian's own depth — even when the Gaussian's
+    center projects elsewhere (off the mask, or off-screen entirely). This is what
+    lets the large diffuse splats that actually paint low-texture limbs and feet
+    accumulate votes. Sample weights follow the splat's radial alpha falloff, and
+    footprint sampling is capped at ``footprint_max_radius_px`` so enormous
+    background splats gain nothing beyond what their central region justifies.
+    """
+    count = len(pixels)
+    if count == 0:
+        return np.empty(0, dtype=np.float32), np.empty(0, dtype=bool)
+    height, width = person_mask.shape
+    sigma = np.maximum(radii.astype(np.float32) * radius_scale, 1e-3)
+    r_eff = np.clip(radii.astype(np.float32) * radius_scale, 1.0, max(footprint_max_radius_px, 1.0))
+    offsets = _FOOTPRINT_UNIT_OFFSETS
+    ring_fraction = np.linalg.norm(offsets, axis=1).astype(np.float32)
+    sample_xy = pixels[:, None, :].astype(np.float32) + r_eff[:, None, None] * offsets[None, :, :]
+    sxy = np.rint(sample_xy).astype(np.int32)
+    in_bounds = (sxy[..., 0] >= 0) & (sxy[..., 0] < width) & (sxy[..., 1] >= 0) & (sxy[..., 1] < height)
+    sx = np.clip(sxy[..., 0], 0, width - 1)
+    sy = np.clip(sxy[..., 1], 0, height - 1)
+    sample_depth = rendered_depth[sy, sx]
+    valid_depth = np.isfinite(sample_depth) & (sample_depth > 0) & in_bounds
+    relative_error = np.abs(sample_depth - projected_depth[:, None]) / np.maximum(np.abs(sample_depth), 1e-4)
+    if depth_evidence_mode == "strict":
+        depth_weight = (valid_depth & (relative_error <= depth_tolerance)).astype(np.float32)
+        support = depth_weight.any(axis=1)
+    elif depth_evidence_mode == "none":
+        depth_weight = valid_depth.astype(np.float32)
+        support = valid_depth.any(axis=1)
+    else:
+        scale = max(depth_soft_scale, depth_tolerance, 1e-4)
+        depth_weight = np.exp(-0.5 * (relative_error / scale) ** 2).astype(np.float32) * valid_depth
+        depth_weight = np.where(valid_depth, np.maximum(depth_weight, 0.12), 0.0).astype(np.float32)
+        support = valid_depth.any(axis=1)
+    mask_samples = person_mask[sy, sx].astype(np.float32)
+    radial_weight = np.exp(-0.5 * (ring_fraction[None, :] * r_eff[:, None] / sigma[:, None]) ** 2).astype(np.float32)
+    radial_weight = radial_weight * valid_depth
+    weight_sum = radial_weight.sum(axis=1)
+    coverage = (radial_weight * mask_samples * depth_weight).sum(axis=1) / np.maximum(weight_sum, 1e-6)
+    coverage = np.where(weight_sum > 0, coverage, 0.0).astype(np.float32)
+    return coverage, support
+
+
 def gaussian_mask_coverage(
     person_mask: np.ndarray,
     rendered_depth: np.ndarray,
@@ -243,8 +319,15 @@ def gaussian_mask_coverage(
     depth_evidence_mode: str = "soft",
     depth_soft_scale: float = 0.35,
     radius_scale: float = 0.65,
+    mode: str = "center",
+    footprint_max_radius_px: float = 64.0,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return continuous person evidence and visibility support from a Gaussian footprint.
+
+    ``mode="center"`` (legacy) samples a small window around each projected Gaussian
+    center. ``mode="footprint"`` instead samples the whole clipped splat footprint,
+    crediting Gaussians whose splats cover person-mask pixels with depth agreement
+    even when their centers project off the mask or off-screen.
 
     In ``soft`` mode, rasterizer-visible Gaussians receive mask evidence weighted by a
     continuous depth agreement instead of being discarded by a strict binary depth gate.
@@ -252,6 +335,21 @@ def gaussian_mask_coverage(
     """
     if depth_evidence_mode not in {"soft", "strict", "none"}:
         raise ValueError("depth_evidence_mode must be 'soft', 'strict', or 'none'.")
+    if mode not in {"center", "footprint"}:
+        raise ValueError("mode must be 'center' or 'footprint'.")
+    if mode == "footprint":
+        return _footprint_coverage(
+            person_mask,
+            rendered_depth,
+            pixels,
+            projected_depth,
+            radii,
+            depth_tolerance,
+            depth_evidence_mode,
+            depth_soft_scale,
+            radius_scale,
+            footprint_max_radius_px,
+        )
     count = len(pixels)
     if count == 0:
         return np.empty(0, dtype=np.float32), np.empty(0, dtype=bool)

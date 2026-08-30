@@ -1,1 +1,2 @@
 - [种子像素先过滤后取整越界](seed-pixel-round-before-filter.md) — project_gaussian_indices 浮点过滤后 rint 出界 → IndexError index 540；先取整再过滤（2026-08-30 已修，待 commit）
+- [演员几何缺失致保留率塌缩](performer-geometry-missing-degraded-retention.md) — 0819-154424 保留 0.03%：LiteGS 没重建演员，巨型高斯(σ 167~745m)画出假人，种子锚到背景 → 8/12 视图投票断流；输入数据问题，重跑无效（2026-08-30 诊断）

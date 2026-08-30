@@ -38,6 +38,12 @@ class SegmentationConfig:
     depth_tolerance: float = 0.15
     depth_evidence_mode: str = "soft"
     depth_soft_scale: float = 0.35
+    # "footprint" credits a Gaussian when its projected splat covers person-mask
+    # pixels (depth-gated), not only when its center lands inside the mask. This is
+    # what lets the large diffuse splats that actually paint low-texture limbs and
+    # feet accumulate evidence. "center" is the legacy center-only behavior.
+    mask_evidence_mode: str = "footprint"
+    footprint_max_radius_px: float = 64.0
     seed_vote_ratio: float = 0.35
     seed_min_visible_views: int = 1
     spatial_expand_radius: float = 0.10
@@ -56,6 +62,12 @@ class SegmentationConfig:
     actor_prompt_box_scale: float = 1.35
     actor_prompt_mask_threshold: float = 0.0
     actor_use_competing_negative_points: bool = True
+    # How the per-actor SAM prompt mask is combined with the matched DINO+SAM
+    # instance mask before voting. Point prompts alone systematically drop
+    # low-texture regions (feet, dark limbs); "union" restores that recall while
+    # the instance mask still keeps each actor's evidence box-local.
+    # "intersect" = legacy conditional crop; "prompt_only" = never touch the mask.
+    actor_vote_mask_combine: str = "union"
     actor_instance_match_min_score: float = 0.18
     actor_instance_match_box_weight: float = 0.20
     actor_exclusive_margin: float = 0.02
