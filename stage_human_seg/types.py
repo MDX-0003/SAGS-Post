@@ -48,7 +48,7 @@ class SegmentationConfig:
     # hundred pixels away from a large splat's center — the diffuse splats that
     # paint legs/feet sit 100-300px away from the pixels they cover. A small cap
     # (e.g. 64) makes footprint evidence degenerate to center evidence for them.
-    footprint_max_radius_px: float = 512.0
+    footprint_max_radius_px: float = 32
     seed_vote_ratio: float = 0.35
     seed_min_visible_views: int = 1
     spatial_expand_radius: float = 0.10

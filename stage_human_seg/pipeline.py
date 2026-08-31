@@ -120,7 +120,7 @@ def build_parser() -> argparse.ArgumentParser:
     advanced.add_argument("--final-actor-min-positive-views", type=int, default=3, help=argparse.SUPPRESS)
     advanced.add_argument("--final-actor-core-envelope-margin", type=float, default=0.45, help=argparse.SUPPRESS)
     advanced.add_argument("--mask-evidence-mode", choices=("footprint", "center"), default="footprint", help=argparse.SUPPRESS)
-    advanced.add_argument("--footprint-max-radius-px", type=float, default=64.0, help=argparse.SUPPRESS)
+    advanced.add_argument("--footprint-max-radius-px", type=float, default=32.0, help=argparse.SUPPRESS)
     advanced.add_argument("--actor-vote-mask-combine", choices=("union", "intersect", "prompt_only"), default="union", help=argparse.SUPPRESS)
     advanced.add_argument("--save-intermediates", action=argparse.BooleanOptionalAction, default=True, help=argparse.SUPPRESS)
     return parser
