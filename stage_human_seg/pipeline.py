@@ -100,7 +100,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--actor-reference-view", default="colmap_000001", help="Reference COLMAP view used to anchor actors; use auto only if this view is unsuitable.")
     parser.add_argument("--speed", choices=("quality", "balanced", "fast"), default="balanced", help="balanced keeps current quality; fast renders fewer/smaller views; quality uses full resolution.")
     parser.add_argument("--completeness", type=float, default=1.0, metavar="0..1", help="Human recall strength in [0,1]. Higher retains more limbs and nearby points; 0.5 is balanced.")
-    parser.add_argument("--background-cleanup", type=float, default=0.9, metavar="0..1", help="Far-background cleanup strength in [0,1]. Higher removes more distant background; 0.5 is balanced.")
+    parser.add_argument("--background-cleanup", type=float, default=0.3, metavar="0..1", help="Far-background cleanup strength in [0,1]. Higher removes more distant background; 0.5 is balanced.")
     parser.add_argument("--limb-expansion", type=float, default=1.0, metavar="0..1", help="Low-confidence limb completion strength in [0,1]. Higher recovers more legs, feet, and clothing; 0.5 is balanced.")
     parser.add_argument("--dry-run", action="store_true", help="Validate paths and dependencies without GPU inference.")
     parser.add_argument("--advanced", action="store_true", help="Show and enable expert path/model/threshold controls.")
@@ -120,7 +120,7 @@ def build_parser() -> argparse.ArgumentParser:
     advanced.add_argument("--final-actor-min-positive-views", type=int, default=3, help=argparse.SUPPRESS)
     advanced.add_argument("--final-actor-core-envelope-margin", type=float, default=0.45, help=argparse.SUPPRESS)
     advanced.add_argument("--mask-evidence-mode", choices=("footprint", "center"), default="footprint", help=argparse.SUPPRESS)
-    advanced.add_argument("--footprint-max-radius-px", type=float, default=512.0, help=argparse.SUPPRESS)
+    advanced.add_argument("--footprint-max-radius-px", type=float, default=64.0, help=argparse.SUPPRESS)
     advanced.add_argument("--actor-vote-mask-combine", choices=("union", "intersect", "prompt_only"), default="union", help=argparse.SUPPRESS)
     advanced.add_argument("--save-intermediates", action=argparse.BooleanOptionalAction, default=True, help=argparse.SUPPRESS)
     return parser
